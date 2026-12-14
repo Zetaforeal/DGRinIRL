@@ -1,0 +1,8 @@
+{
+  "max_degree": 52.0,
+  "max_vol_ml": 250.0,
+  "cup_degree": 40.0,
+  "cup_vol_ml": 5.0,
+  "target_knockouts": 3,
+  "panic_key": "F12"
+}

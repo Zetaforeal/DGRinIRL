@@ -1,0 +1,15 @@
+# Reference repositories cloned for local SDK research
+.ref/
+
+# Local AI agent specs, progress logs, tests & scratch guides (keep local only)
+AGENTS.md
+PROGRESS.md
+GUIDE.md
+tests/
+
+# Local test artifacts & logs
+*.log
+.nvimlog
+/tmp/
+.DS_Store
+__pycache__/

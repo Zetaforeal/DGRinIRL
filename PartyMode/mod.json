@@ -1,0 +1,13 @@
+{
+  "name": "PartyMode",
+  "displayName": "Drunken Goddess Reflux - Party Mode (Unofficial Fan Mod)",
+  "version": "1.0.0",
+  "description": "Unofficial party mode Lua mod for PUKEY GODDESS SHOT TRICK (Drunken Goddess Reflux): Chinese ABV cup-count tolerance, 3-round demon gauntlet, save backup & F12 panic rollback.",
+  "requires": {
+    "UE4SS": ">=4.0.0"
+  },
+  "gameVersion": "1.0.0",
+  "hotkeys": ["F5", "F12"],
+  "unofficial": true,
+  "containsOfficialAssets": false
+}
