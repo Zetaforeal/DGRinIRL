@@ -14,9 +14,9 @@ local keyBindRegistered = false
 --------------------------------------------------------------------------------
 function PanicReset.Execute()
     if not State.IsModActive then
-        -- 已处于停用状态，但仍检查是否残留备份锁以防万一
+    -- 1. 已处于停用状态，但仍检查是否残留备份锁以防万一
         if SaveBackup.HasLockFile() then
-            SaveBackup.RestoreSaveGamesFolder()
+            SaveBackup.RestoreSaveGamesFolderSafe()
         end
         return false
     end
@@ -38,8 +38,8 @@ function PanicReset.Execute()
         pcall(State.Callbacks.HideInjectedUI)
     end
 
-    -- 3. 无痕还原存档（按 .lock 状态还原备份或清理临时存档）
-    SaveBackup.RestoreSaveGamesFolder()
+    -- 3. 无痕还原存档（若游戏正在 AsyncSaveData 落盘，自动等待落盘完成后再还原）
+    SaveBackup.RestoreSaveGamesFolderSafe()
 
     -- 4. 若当前不在主菜单且 MainMenuLevelName 有效，强制退回主菜单；否则直接提示
     local currentWorld = State.GetWorldName()

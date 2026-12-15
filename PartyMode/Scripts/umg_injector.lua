@@ -206,9 +206,15 @@ function UMGInjector.ToggleEntertainmentMode()
 
     if State.IsEntertainmentMode then
         ConfigManager.LoadConfig()
+        -- 开启娱乐模式瞬间即备份原始存档，彻底早于点击“新游戏/继续”时游戏触发的任何预存档
+        SaveBackup.BackupSaveGamesFolder()
         refreshToggleVisual(titleUI.wasHovered)
         State.Log("Entertainment Mode toggled ON")
     else
+        -- 玩家在主菜单反悔关闭娱乐模式时，清理尚未进入对局的备份锁
+        if not State.IsInPartyMatch and SaveBackup.HasLockFile() then
+            SaveBackup.RestoreSaveGamesFolderSafe()
+        end
         refreshToggleVisual(titleUI.wasHovered)
         State.Log("Entertainment Mode toggled OFF")
     end
