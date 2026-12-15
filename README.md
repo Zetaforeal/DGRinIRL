@@ -113,8 +113,8 @@
 4. **一键部署 Mod**：
    克隆本仓库后直接运行内置部署脚本（自动探测标准 Steam 与 Flatpak Steam 路径）：
    ```bash
-   git clone https://github.com/Zetaforeal/DGRinIRL.git
-   cd DGRinIRL
+   git clone https://github.com/Zetaforeal/PGSTinIRL.git
+   cd PGSTinIRL
    ./deploy.sh --no-watch
    ```
    如需部署后实时监控 `UE4SS.log`，直接运行 `./deploy.sh` 即可；如需保留已修改的 `party_config.json`，可加 `--keep-config`。

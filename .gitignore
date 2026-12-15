@@ -7,6 +7,10 @@ PROGRESS.md
 GUIDE.md
 tests/
 
+# Local editor / IDE config
+.vscode/
+.luarc.json
+
 # Local test artifacts & logs
 *.log
 .nvimlog
