@@ -1,22 +1,10 @@
--- alcohol_logic.lua
--- 核心玩法与数值状态机：
--- 1. 开局状态强制清零与存档备份
--- 2. 反向整数杯扣血对齐与溢出钳位（保留原版 100 上限）
--- 3. 玩家醉酒度跨轮次严格继承
--- 4. 恶魔单轮醉酒度严格设为玩家酒量一半（2.0x 增伤 + 防递归锁）
--- 5. 三轮车轮战击倒胜利判定与续杯拦截
--- 6. 单向醉酒棘轮（禁止降低醉酒度 + 负度数饮品归零）
--- 7. 战败演出完整放行 + 厕所门交互无痕退回主菜单
-
 local State      = require("state")
 local SaveBackup = require("save_backup")
 
 local AlcoholLogic = {}
 
--- 来自 Bacchus_enums.hpp: EBCS_SearchModeInteractPointID::DoorToToilet = 14
 local INTERACT_ID_DOOR_TO_TOILET = 14
 
--- 浮点/整型比较容差（辅助边界判断）
 local INT_EPSILON = 0.51
 
 local hooksInstalled  = false
@@ -24,18 +12,13 @@ local watchdogStarted = false
 local watchdogBusy    = false
 local demonWasBusted  = false
 
--- 降低醉酒度的效果只对恶魔生效，对玩家严格为 0（由玩家侧 Pre-Hook + 棘轮保证）
 function AlcoholLogic.DisableAlcoholReductionMechanics()
-    -- 保留恶魔解酒技能、回合醒酒与负度数饮品，使其可正常对恶魔生效；
-    -- 玩家侧的降低醉酒度在 SetCurrentAlcohol / AddCurrentAlcohol Pre-Hook 与 PollOnce 中全部拦截为 0。
+
 end
 
 function AlcoholLogic.RestoreAlcoholReductionMechanics()
 end
 
---------------------------------------------------------------------------------
--- 辅助：获取当前目标上限（玩家 = N_max，恶魔 = floor(N_max / 2)）
---------------------------------------------------------------------------------
 local function getTargetPlayerMax()
     return math.max(1, math.floor(State.Derived.N_max or 1))
 end
@@ -57,9 +40,6 @@ local function writeAlcoholInt(statusComp, intVal, showChange, maxCap)
     return ok, targetInt
 end
 
---------------------------------------------------------------------------------
--- 负度数饮品归零（非破坏性钳位，严禁删除发牌池数组）
---------------------------------------------------------------------------------
 function AlcoholLogic.SanitizeDrinkAsset(drink)
     if not State.IsValid(drink) then return end
     for _, field in ipairs({ "Alcohol", "FinalAlcohol", "ResultAlcohol", "DefaultAlcohol" }) do
@@ -74,7 +54,7 @@ end
 function AlcoholLogic.SanitizeDrinkListParam(listParam)
     local list = State.Unwrap(listParam)
     if list == nil then return end
-    -- 支持 UE TArray（GetArrayNum / ForEach）与 Lua table
+
     if type(list) == "table" then
         for _, item in ipairs(list) do
             AlcoholLogic.SanitizeDrinkAsset(item)
@@ -98,18 +78,12 @@ function AlcoholLogic.SanitizeDrinkListParam(listParam)
     end
 end
 
---------------------------------------------------------------------------------
--- 战败演出放行（严禁立即切换关卡，引导玩家前往厕所结束本局）
---------------------------------------------------------------------------------
 function AlcoholLogic.OnPlayerDefeated()
     if State.IsPlayerDefeatedInParty then return end
     State.IsPlayerDefeatedInParty = true
     State.Log("Player reached max alcohol (100%%). Allowing native defeat animation & walk to toilet.")
 end
 
---------------------------------------------------------------------------------
--- 将玩家酒量上限设为计算出的杯数上限 N_max，恶魔上限设为玩家的一半（保留原值以便退出/复位还原）
---------------------------------------------------------------------------------
 function AlcoholLogic.EnsurePlayerAlcoholMax(playerStatus)
     playerStatus = playerStatus or State.GetPlayerStatus()
     if not State.IsValid(playerStatus) then return false end
@@ -144,7 +118,6 @@ function AlcoholLogic.EnsureBartenderAlcoholMax(demonStatus)
     return false
 end
 
--- 兼容旧命名别名
 AlcoholLogic.EnsurePlayerAlcoholMax100    = AlcoholLogic.EnsurePlayerAlcoholMax
 AlcoholLogic.EnsureBartenderAlcoholMax100 = AlcoholLogic.EnsureBartenderAlcoholMax
 
@@ -173,14 +146,11 @@ function AlcoholLogic.RestorePlayerAlcoholMax()
     return restored
 end
 
---------------------------------------------------------------------------------
--- 新开局 / 跨轮次对局初始化
---------------------------------------------------------------------------------
 function AlcoholLogic.OnBattleStart()
     if not State.IsModActive or not State.IsEntertainmentMode then return end
 
     if not State.IsInPartyMatch then
-        -- 全新对局：强制清零所有局内状态，并执行文件夹级存档备份
+
         State.ResetMatchState()
         demonWasBusted = false
         SaveBackup.BackupSaveGamesFolder()
@@ -188,7 +158,7 @@ function AlcoholLogic.OnBattleStart()
         AlcoholLogic.EnsurePlayerAlcoholMax()
         AlcoholLogic.EnsureBartenderAlcoholMax()
         AlcoholLogic.DisableAlcoholReductionMechanics()
-        -- 同步开局当前初始酒精基线，防止载入动画/非零初始值被误判为本轮喝了第一杯
+
         local pStatus = State.GetPlayerStatus()
         if State.IsValid(pStatus) then
             local pInit = State.SafeGet(pStatus, "AlcoholCurrent")
@@ -205,7 +175,7 @@ function AlcoholLogic.OnBattleStart()
             getTargetPlayerMax(), getTargetDemonMax(), State.Config.target_knockouts
         )
     else
-        -- 同一局的下一轮（Round 2 / Round 3）：玩家酒量跨轮严格继承，恶魔归零
+
         State.Log(
             "Party match round %d/%d started: restoring persisted player alcohol=%d (%d/%d cups)",
             State.DemonKnockouts + 1, State.Config.target_knockouts,
@@ -219,14 +189,14 @@ function AlcoholLogic.OnBattleStart()
         local demonStatus  = State.GetBartenderStatus()
         AlcoholLogic.EnsurePlayerAlcoholMax(playerStatus)
         AlcoholLogic.EnsureBartenderAlcoholMax(demonStatus)
-        -- 明确清空恶魔醉酒度开启下一轮
+
         if State.IsValid(demonStatus) then
             State.IsResettingDemonRound = true
             State.SafeSet(demonStatus, "bBusted", false)
             pcall(writeAlcoholInt, demonStatus, 0, false, getTargetDemonMax())
             State.IsResettingDemonRound = false
         end
-        -- 玩家醉酒度跨轮严格保持不变
+
         if State.IsValid(playerStatus) and State.PersistedPlayerAlcohol > 0 then
             State.IsRevertingAlcohol = true
             local ok, _, written = pcall(writeAlcoholInt, playerStatus, State.PersistedPlayerAlcohol, false, getTargetPlayerMax())
@@ -238,9 +208,6 @@ function AlcoholLogic.OnBattleStart()
     end
 end
 
---------------------------------------------------------------------------------
--- 玩家醉酒度变更处理：单向棘轮 + 反向整数杯扣血对齐与溢出钳位
---------------------------------------------------------------------------------
 function AlcoholLogic.ProcessPlayerAlcohol(rawCurrent, playerStatus)
     if not State.IsModActive or not State.IsEntertainmentMode or not State.IsInPartyMatch then
         return
@@ -252,7 +219,6 @@ function AlcoholLogic.ProcessPlayerAlcohol(rawCurrent, playerStatus)
 
     local nMax = getTargetPlayerMax()
 
-    -- 1. 单向醉酒棘轮：严禁任何降低醉酒度（1 点 = 1 杯，精确整型比对）
     if rawCurrent < State.LastWrittenPlayerInt then
         State.IsRevertingAlcohol = true
         local ok, err = pcall(writeAlcoholInt, playerStatus, State.LastWrittenPlayerInt, false, nMax)
@@ -263,7 +229,6 @@ function AlcoholLogic.ProcessPlayerAlcohol(rawCurrent, playerStatus)
         return
     end
 
-    -- 2. 检测正向醉酒增量 -> 1 点游戏醉酒度 = 现实 1 杯（带剩余杯数溢出钳位）
     local deltaRaw = rawCurrent - State.LastWrittenPlayerInt
     if deltaRaw > 0 then
         local remainingCups = math.max(1, nMax - State.DrunkCupsCount)
@@ -277,7 +242,6 @@ function AlcoholLogic.ProcessPlayerAlcohol(rawCurrent, playerStatus)
         State.LastAlignedAlcohol     = newVal
         State.LastValidPlayerAlcohol = newVal
 
-        -- 加锁将精确杯数回写至游戏对象
         State.IsRevertingAlcohol = true
         local ok, _, writtenInt = pcall(function()
             local wOk, tInt = writeAlcoholInt(playerStatus, newVal, true, nMax)
@@ -295,16 +259,12 @@ function AlcoholLogic.ProcessPlayerAlcohol(rawCurrent, playerStatus)
 
         State.Log("Player drank %d cup(s) (total %d/%d)", cupsToDrink, State.DrunkCupsCount, nMax)
 
-        -- 满血触发战败演出放行（不立即切图）
         if reachedFull then
             AlcoholLogic.OnPlayerDefeated()
         end
     end
 end
 
---------------------------------------------------------------------------------
--- 恶魔醉酒度变更处理：允许恶魔降低醉酒度（解酒技能/回合醒酒/跨轮清空正常生效），达上限即倒地
---------------------------------------------------------------------------------
 function AlcoholLogic.ProcessDemonAlcohol(rawCurrent, demonStatus)
     if not State.IsModActive or not State.IsEntertainmentMode or not State.IsInPartyMatch then
         return
@@ -316,7 +276,6 @@ function AlcoholLogic.ProcessDemonAlcohol(rawCurrent, demonStatus)
 
     local demonMax = getTargetDemonMax()
 
-    -- 恶魔允许降低醉酒度（所有降低醉酒度的效果只对恶魔生效，且跨轮清空自然放行）
     local clamped = math.max(0, math.min(demonMax, rawCurrent))
     State.LastValidDemonAlcohol = clamped
     State.LastWrittenDemonInt   = clamped
@@ -335,20 +294,16 @@ function AlcoholLogic.ProcessDemonAlcohol(rawCurrent, demonStatus)
             State.IsModifyingDemonAlcohol = false
         end
     elseif demonWasBusted and clamped == 0 then
-        -- 恶魔已被游戏清空开启下一轮
+
         demonWasBusted = false
     end
 end
 
---------------------------------------------------------------------------------
--- 三轮车轮战：拦截恶魔倒地后的胜利结算跳转（未满 target_knockouts 时续杯开下一轮）
---------------------------------------------------------------------------------
 function AlcoholLogic.HandleSearchModeStart(bWin)
     if not State.IsModActive or not State.IsEntertainmentMode or not State.IsInPartyMatch then
         return false
     end
 
-    -- 战败进入搜索/走廊阶段：完整放行，等待玩家走向厕所门
     if not bWin then
         if not State.IsPlayerDefeatedInParty then
             AlcoholLogic.OnPlayerDefeated()
@@ -356,13 +311,11 @@ function AlcoholLogic.HandleSearchModeStart(bWin)
         return false
     end
 
-    -- 恶魔满瓶倒地后进入轮间吧台探索阶段：不强行拉回牌桌，完整保留吧台探索/买道具流程
     local target = math.max(1, State.Config.target_knockouts or 3)
     if (State.DemonKnockouts + 1) < target then
         State.DemonKnockouts = State.DemonKnockouts + 1
         demonWasBusted = false
 
-        -- 提前加锁将恶魔醉酒度清零，待玩家探索完毕坐回牌桌开启下一轮时无缝续杯（玩家醉酒度跨轮保持不变）
         State.IsResettingDemonRound = true
         State.IsModifyingDemonAlcohol = true
         local ok, err = pcall(function()
@@ -388,7 +341,7 @@ function AlcoholLogic.HandleSearchModeStart(bWin)
         State.Log("Demon knocked out (%d/%d): keeping between-round bar exploration; demon reset to 0, player alcohol persisted.", State.DemonKnockouts, target)
         return true
     else
-        -- 达成最终胜利轮数：播报娱乐模式通关提示，并放行原版胜利流程
+
         State.DemonKnockouts = State.DemonKnockouts + 1
         State.ShowSubtitle(string.format(
             "「 恭喜通关娱乐模式！已连灌恶魔 %d/%d 轮 」",
@@ -399,19 +352,14 @@ function AlcoholLogic.HandleSearchModeStart(bWin)
     end
 end
 
---------------------------------------------------------------------------------
--- 战败后厕所门交互拦截与无痕退出
---------------------------------------------------------------------------------
 function AlcoholLogic.IsToiletDoorInteractObject(interactObj)
     if not State.IsValid(interactObj) then return false end
 
-    -- 首选：精确匹配反射枚举 EBCS_SearchModeInteractPointID::DoorToToilet (14)
     local pointId = State.SafeGet(interactObj, "InteractPointID")
     if pointId == INTERACT_ID_DOOR_TO_TOILET then
         return true
     end
 
-    -- 兜底：匹配对象名称关键字
     local okN, fullName = pcall(function() return interactObj:GetFullName() end)
     if okN and type(fullName) == "string" then
         local lower = fullName:lower()
@@ -434,16 +382,13 @@ function AlcoholLogic.HandleInteractObject(interactObj)
 
     State.Log("Toilet door interaction intercepted after party defeat! Restoring saves and returning to Main Menu.")
 
-    -- 还原临时修改的玩家酒量上限，重置局内状态并关闭娱乐模式标记
     AlcoholLogic.RestorePlayerAlcoholMax()
     State.ResetMatchState()
     State.IsEntertainmentMode     = false
     State.IsPlayerDefeatedInParty = false
 
-    -- 立即还原原始存档（若游戏正在 AsyncSaveData 落盘，则等待落盘完成后再还原）
     SaveBackup.RestoreSaveGamesFolderSafe()
 
-    -- 退回缓存的主菜单关卡，并在加载完成后提示
     local notice = "「 娱乐局已结束 · 原始存档已恢复 」"
     if type(State.MainMenuLevelName) == "string" and State.MainMenuLevelName ~= "" then
         State.PendingMainMenuSubtitle = notice
@@ -459,9 +404,6 @@ function AlcoholLogic.HandleInteractObject(interactObj)
     return true
 end
 
---------------------------------------------------------------------------------
--- 单次轮询同步（捕获 C++ 直接改写 AlcoholCurrent 而不经过蓝图 UFunction 的情况）
---------------------------------------------------------------------------------
 function AlcoholLogic.PollOnce()
     if not State.IsModActive or not State.IsEntertainmentMode or not State.IsInPartyMatch then
         return
@@ -490,9 +432,6 @@ function AlcoholLogic.PollOnce()
     end
 end
 
---------------------------------------------------------------------------------
--- 判断给定 UBCS_DrinkerStatusComponent 属于玩家还是恶魔
---------------------------------------------------------------------------------
 local function dispatchStatusComp(statusComp)
     if not State.IsValid(statusComp) then return end
     local cur = State.SafeGet(statusComp, "AlcoholCurrent")
@@ -510,9 +449,6 @@ local function dispatchStatusComp(statusComp)
     end
 end
 
---------------------------------------------------------------------------------
--- 安装所有玩法 Hook 与单一 LoopAsync 守护循环
---------------------------------------------------------------------------------
 local function safeRegisterHook(path, preFn, postFn)
     local registerHook = rawget(_G, "RegisterHook")
     if type(registerHook) ~= "function" then return false end
@@ -530,7 +466,6 @@ function AlcoholLogic.Init()
     if hooksInstalled then return end
     hooksInstalled = true
 
-    -- 1. 对局开始 / 跨轮续杯
     safeRegisterHook("/Script/Bacchus.BCS_MainGameSubsystem:Start", nil, function()
         if not State.IsModActive or not State.IsEntertainmentMode then return end
         State.RunOnGameThread(function()
@@ -538,7 +473,6 @@ function AlcoholLogic.Init()
         end)
     end)
 
-    -- 2. 喝酒事件（Pandemonium 实测验证触发）
     safeRegisterHook("/Script/Bacchus.BCS_MainGameSubsystem:OnPlayerDrinkedForAchievement", nil, function()
         if not State.IsModActive or not State.IsEntertainmentMode then return end
         State.RunOnGameThread(function()
@@ -553,7 +487,6 @@ function AlcoholLogic.Init()
         end)
     end)
 
-    -- 4. 角色醉酒度变更直接监听：所有降低醉酒度的效果只对恶魔生效，对玩家严格拦截为 0
     safeRegisterHook("/Script/Bacchus.BCS_DrinkerStatusComponent:SetCurrentAlcohol", function(selfParam, valueParam)
         if not State.IsModActive or not State.IsEntertainmentMode or not State.IsInPartyMatch then return end
         if State.IsReloadingConfig or State.IsRevertingAlcohol then
@@ -563,7 +496,6 @@ function AlcoholLogic.Init()
         local val  = State.Unwrap(valueParam)
         if not (State.IsValid(comp) and type(val) == "number") then return end
 
-        -- 仅拦截玩家醉酒度降低（恶魔降低醉酒度与跨轮清空完全放行）
         local pStatus = State.GetPlayerStatus()
         if State.IsValid(pStatus) and comp:GetAddress() == pStatus:GetAddress() then
             if val < State.LastWrittenPlayerInt then
@@ -590,7 +522,6 @@ function AlcoholLogic.Init()
         local delta = State.Unwrap(valueParam)
         if not (State.IsValid(comp) and type(delta) == "number" and delta < 0) then return end
 
-        -- 仅对玩家将负数醉酒度增量归零（恶魔正常享受降低醉酒度）
         local pStatus = State.GetPlayerStatus()
         if State.IsValid(pStatus) and comp:GetAddress() == pStatus:GetAddress() then
             pcall(function() valueParam:set(0) end)
@@ -617,14 +548,12 @@ function AlcoholLogic.Init()
         end
     end)
 
-    -- 5. 三轮车轮战：监听 SearchModeSubsystem:Start(bWin, bEventScene)
     safeRegisterHook("/Script/Bacchus.BCS_SearchModeSubsystem:Start", function(_, bWinParam)
         if not State.IsModActive or not State.IsEntertainmentMode or not State.IsInPartyMatch then return end
         local bWin = State.Unwrap(bWinParam) == true
         AlcoholLogic.HandleSearchModeStart(bWin)
     end)
 
-    -- 6. 战败后厕所门交互拦截（ABCS_InteractObject:Interacted）
     safeRegisterHook("/Script/Bacchus.BCS_InteractObject:Interacted", function(selfParam)
         if not State.IsModActive or not State.IsEntertainmentMode or not State.IsPlayerDefeatedInParty then return end
         local interactObj = State.Unwrap(selfParam)
@@ -633,14 +562,13 @@ function AlcoholLogic.Init()
         end
     end)
 
-    -- 7. 单一 LoopAsync 守护循环（遵循 UE 5.8 单循环 + busy 互斥铁律；同时轮询主菜单按钮与局内醉酒度）
     if not watchdogStarted then
         local loopAsync = rawget(_G, "LoopAsync")
         if type(loopAsync) == "function" then
             watchdogStarted = true
             loopAsync(100, function()
                 if not State.IsModActive then
-                    return true -- 紧急停用后终止循环
+                    return true
                 end
                 if State.IsMapTransitioning or watchdogBusy then
                     return false
@@ -653,7 +581,7 @@ function AlcoholLogic.Init()
                         end
                         if State.IsEntertainmentMode then
                             if not State.IsInPartyMatch then
-                                -- 严格排除主菜单关卡 (Boot)，仅在真正进入对局阶段 (bIsGamePhase == true) 后才启动娱乐局
+
                                 local curWorld = State.CurrentWorldName or State.GetWorldName()
                                 local onMainMenu = (type(State.MainMenuLevelName) == "string"
                                     and State.MainMenuLevelName ~= ""

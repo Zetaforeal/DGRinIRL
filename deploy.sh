@@ -46,7 +46,6 @@ if [[ ! -d "${MOD_SRC}" ]]; then
     exit 1
 fi
 
-# 严格匹配 Linux 大小写敏感路径探测 Steam 游戏安装目录
 find_game_dir() {
     if [[ -n "${GAME_DIR_OVERRIDE}" ]]; then
         echo "${GAME_DIR_OVERRIDE}"
@@ -64,7 +63,6 @@ find_game_dir() {
         "${HOME}/.var/app/com.valvesoftware.Steam/.local/share/Steam"
     )
 
-    # 解析 libraryfolders.vdf 中的额外 Steam 库路径
     local extra_libs=()
     for root in "${candidates[@]}"; do
         local vdf="${root}/steamapps/libraryfolders.vdf"
@@ -110,7 +108,6 @@ if [[ ! -d "${UE4SS_DIR}" ]]; then
     echo "[WARN] 未检测到 ue4ss 目录 (${UE4SS_DIR})，请确认已安装 RE-UE4SS (UE5.4+/5.8 实验版) 及 dwmapi.dll。" >&2
 fi
 
-# 检查 UE4SS-settings.ini 防崩溃配置约束
 SETTINGS_INI="${UE4SS_DIR}/UE4SS-settings.ini"
 if [[ -f "${SETTINGS_INI}" ]]; then
     if grep -qE '^[[:space:]]*ConsoleEnablerMod[[:space:]]*=[[:space:]]*1' "${SETTINGS_INI}" || \

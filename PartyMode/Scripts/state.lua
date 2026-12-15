@@ -1,7 +1,3 @@
--- state.lua
--- 共享全局状态与防御性 UE4SS/UE5.8 辅助工具
--- 所有模块通过 require("state") 访问统一的运行态与互斥锁，避免循环依赖。
-
 local State = {}
 
 local unpack = table.unpack or unpack
@@ -10,39 +6,32 @@ if not okUEH or type(UEHelpers) ~= "table" then
     UEHelpers = nil
 end
 
---------------------------------------------------------------------------------
--- 全局运行态标志与互斥锁
---------------------------------------------------------------------------------
-State.IsModActive             = true    -- F12 紧急复位后置为 false，所有 Hook 立即旁路
-State.IsEntertainmentMode     = false   -- 主菜单 Toggle 开关
-State.IsInPartyMatch          = false   -- 是否已进入一局娱乐模式对局
-State.IsPlayerDefeatedInParty = false   -- 玩家醉酒度满 100，处于战败演出/走向厕所阶段
+State.IsModActive             = true
+State.IsEntertainmentMode     = false
+State.IsInPartyMatch          = false
+State.IsPlayerDefeatedInParty = false
 
--- 重入保护互斥锁（防止属性写回触发递归或误判为新扣血增量）
 State.IsReloadingConfig       = false
 State.IsModifyingDemonAlcohol = false
 State.IsRevertingAlcohol      = false
 State.IsResettingDemonRound   = false
-State.IsMapTransitioning      = false   -- LoadMap PreHook -> PostHook 期间暂停所有 UObject 轮询，彻底防切图闪退
+State.IsMapTransitioning      = false
 
--- 动态缓存的主菜单关卡名与当前关卡名（禁止硬编码）
 State.MainMenuLevelName       = nil
 State.CurrentWorldName        = nil
 State.PendingMainMenuSubtitle = nil
 
--- 对局数值状态
 State.DrunkCupsCount          = 0
 State.DemonKnockouts          = 0
 State.PersistedPlayerAlcohol  = 0.0
 State.LastAlignedAlcohol      = 0.0
 State.LastValidPlayerAlcohol  = 0.0
 State.LastValidDemonAlcohol   = 0.0
-State.LastWrittenPlayerInt    = 0   -- 上次写入 UE5 AlcoholCurrent (int32) 的精确整型值
-State.LastWrittenDemonInt     = 0   -- 上次写入 UE5 恶魔 AlcoholCurrent (int32) 的精确整型值
-State.SavedPlayerAlcoholMax   = nil -- 若玩家原版酒量上限不为 100，动态记录原值以便退出/复位时还原
-State.SavedDemonAlcoholMax    = nil -- 若恶魔原版酒量上限不为 100，动态记录原值以便退出/复位时还原
+State.LastWrittenPlayerInt    = 0
+State.LastWrittenDemonInt     = 0
+State.SavedPlayerAlcoholMax   = nil
+State.SavedDemonAlcoholMax    = nil
 
--- 配置与推导数值（由 config_manager.lua 维护）
 State.Config = {
     max_degree       = 52.0,
     max_vol_ml       = 250.0,
@@ -58,21 +47,16 @@ State.Derived = {
     UnitPerCup  = 20.0,
 }
 
--- 回调注入点（由各模块注册，避免循环 require）
 State.Callbacks = {
-    ShowSubtitle       = nil, -- function(text)
-    UpdateToggleButton = nil, -- function(isOn)
-    HideInjectedUI          = nil, -- function()
-    OnConfigReloaded        = nil, -- function()
-    RestorePlayerAlcoholMax = nil, -- function()
+    ShowSubtitle       = nil,
+    UpdateToggleButton = nil,
+    HideInjectedUI          = nil,
+    OnConfigReloaded        = nil,
+    RestorePlayerAlcoholMax = nil,
 }
 
--- Mod 根目录定位（自动兼容相对路径与绝对路径）
 State.ModRootDir = nil
 
---------------------------------------------------------------------------------
--- 日志工具
---------------------------------------------------------------------------------
 function State.Log(fmt, ...)
     local ok, msg = pcall(string.format, tostring(fmt), ...)
     print("[PartyMode] " .. (ok and msg or tostring(fmt)) .. "\n")
@@ -88,14 +72,11 @@ function State.Error(fmt, ...)
     print("[PartyMode][ERROR] " .. (ok and msg or tostring(fmt)) .. "\n")
 end
 
---------------------------------------------------------------------------------
--- 路径探测（定位 party_config.json 所在的 Mod 根目录）
---------------------------------------------------------------------------------
 function State.GetModRootDir()
     if State.ModRootDir then
         return State.ModRootDir
     end
-    -- 通过 debug.getinfo 获取当前 Scripts/state.lua 路径，向上回退两级得到 Mod 根目录
+
     local ok, info = pcall(debug.getinfo, State.GetModRootDir, "S")
     if ok and info and type(info.source) == "string" then
         local src = info.source:gsub("^@", "")
@@ -108,14 +89,11 @@ function State.GetModRootDir()
             end
         end
     end
-    -- 兜底默认相对路径（UE4SS 工作目录通常为 Win64）
+
     State.ModRootDir = "ue4ss/Mods/PartyMode"
     return State.ModRootDir
 end
 
---------------------------------------------------------------------------------
--- 局内状态强制清零（新开局 / 切换开关 / 紧急复位）
---------------------------------------------------------------------------------
 function State.ResetMatchState()
     State.DemonKnockouts          = 0
     State.DrunkCupsCount          = 0
@@ -131,9 +109,6 @@ function State.ResetMatchState()
     State.IsInPartyMatch          = false
 end
 
---------------------------------------------------------------------------------
--- 防御性 UE4SS / UObject 封装（禁止裸访问可能为空/已销毁的 UObject）
---------------------------------------------------------------------------------
 function State.Unwrap(param)
     if param == nil then return nil end
     local t = type(param)
@@ -247,9 +222,6 @@ function State.StaticFind(fullPath)
     return nil
 end
 
---------------------------------------------------------------------------------
--- 游戏世界与核心对象查找（基于 /Script/Bacchus 反射结构）
---------------------------------------------------------------------------------
 function State.GetPlayerController()
     if UEHelpers and type(UEHelpers.GetPlayerController) == "function" then
         local ok, pc = pcall(UEHelpers.GetPlayerController)

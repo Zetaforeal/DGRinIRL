@@ -1,7 +1,3 @@
--- config_manager.lua
--- 负责 party_config.json 解析（中国白酒国标酒度 % vol）、纯酒精与整数杯量化计算，
--- 以及带 IsReloadingConfig 互斥锁与满血临界战败判定的 F5 热重载。
-
 local State = require("state")
 local json  = require("lib.json")
 
@@ -18,9 +14,6 @@ local DEFAULTS = {
 
 local keyBindRegistered = false
 
---------------------------------------------------------------------------------
--- 内部校验与量化计算
---------------------------------------------------------------------------------
 local function positiveNumber(val, fallback, name)
     local n = tonumber(val)
     if n == nil or n ~= n or n <= 0 or n == math.huge then
@@ -40,7 +33,7 @@ local function sanitizeConfig(raw)
         target_knockouts = math.max(1, math.floor(positiveNumber(raw.target_knockouts, DEFAULTS.target_knockouts, "target_knockouts"))),
         panic_key        = (type(raw.panic_key) == "string" and raw.panic_key ~= "") and raw.panic_key or DEFAULTS.panic_key,
     }
-    -- 限制酒精度数不超过 100 度（100% vol）
+
     if cfg.max_degree > 100.0 then
         State.Warn("max_degree (%g) > 100, clamping to 100.0", cfg.max_degree)
         cfg.max_degree = 100.0
@@ -52,15 +45,13 @@ local function sanitizeConfig(raw)
     return cfg
 end
 
---- 纯酒精与整数杯量化计算（确保 A_cup > 0 且 N_max >= 1，防止除零异常）
---- 玩家酒量上限直接设为 N_max（1 点游戏醉酒度 = 现实 1 整杯），恶魔单轮上限设为玩家的一半 floor(N_max / 2)
 function ConfigManager.ComputeDerived(cfg)
     local aMax = cfg.max_vol_ml * (cfg.max_degree / 100.0)
     local aCup = cfg.cup_vol_ml * (cfg.cup_degree / 100.0)
     if aCup <= 0 then
         aCup = DEFAULTS.cup_vol_ml * (DEFAULTS.cup_degree / 100.0)
     end
-    -- 加入 1e-9 抵消 IEEE-754 浮点误差（如 130/26 = 4.999999999999999）
+
     local nMax = math.max(1, math.floor((aMax / aCup) + 1e-9))
     local demonMax = math.max(1, math.floor(nMax / 2))
     return {
@@ -87,9 +78,6 @@ function ConfigManager.FormatReadySubtitle()
     )
 end
 
---------------------------------------------------------------------------------
--- 读取 party_config.json 并更新 State.Config / State.Derived
---------------------------------------------------------------------------------
 function ConfigManager.LoadConfig(customPath)
     local path = customPath or ConfigManager.GetConfigPath()
     local f, openErr = io.open(path, "r")
@@ -99,7 +87,7 @@ function ConfigManager.LoadConfig(customPath)
         local content = f:read("*a")
         f:close()
         if type(content) == "string" and content ~= "" then
-            -- 兼容 UTF-8 BOM
+
             if content:sub(1, 3) == "\239\187\191" then
                 content = content:sub(4)
             end
@@ -130,9 +118,6 @@ function ConfigManager.LoadConfig(customPath)
     return cfg, derived
 end
 
---------------------------------------------------------------------------------
--- F5 热重载（带 IsReloadingConfig 锁与满血临界战败判定）
---------------------------------------------------------------------------------
 function ConfigManager.HotReload(customPath)
     if not State.IsModActive then
         return false
@@ -141,21 +126,19 @@ function ConfigManager.HotReload(customPath)
     local cfg, derived = ConfigManager.LoadConfig(customPath)
 
     if State.IsEntertainmentMode and State.IsInPartyMatch then
-        -- 1. 加锁屏蔽属性变更 Hook 与蓝图插值反弹，严禁误判为新的喝酒扣血增量
+
         State.IsReloadingConfig = true
 
         local ok, err = pcall(function()
             local nMax     = math.max(1, derived.N_max)
             local demonMax = math.max(1, derived.DemonMax or math.floor(nMax / 2))
 
-            -- 2. 按已喝整数杯数（1 点 = 1 杯）同步玩家新上限与当前醉酒度
             local newAlcohol = math.min(nMax, State.DrunkCupsCount)
             State.PersistedPlayerAlcohol = newAlcohol
             State.LastAlignedAlcohol     = newAlcohol
             State.LastValidPlayerAlcohol = newAlcohol
             State.LastWrittenPlayerInt   = newAlcohol
 
-            -- 3. 静默覆写游戏内玩家与恶魔的酒量上限及当前醉酒度
             local playerStatus = State.GetPlayerStatus()
             if State.IsValid(playerStatus) then
                 State.SafeCall(playerStatus, "SetAlcoholMax", nMax)
@@ -174,13 +157,11 @@ function ConfigManager.HotReload(customPath)
             end
         end)
 
-        -- 4. 无论是否异常都必须解锁
         State.IsReloadingConfig = false
         if not ok then
             State.Error("HotReload in-match sync failed: %s", tostring(err))
         end
 
-        -- 5. 临界满血判定：若调低上限导致 DrunkCupsCount >= N_max，主动触发战败判定
         if State.DrunkCupsCount >= derived.N_max then
             State.IsPlayerDefeatedInParty = true
 
@@ -206,9 +187,6 @@ function ConfigManager.HotReload(customPath)
     return true
 end
 
---------------------------------------------------------------------------------
--- 初始化并绑定 F5 快捷键
---------------------------------------------------------------------------------
 function ConfigManager.Init()
     ConfigManager.LoadConfig()
 

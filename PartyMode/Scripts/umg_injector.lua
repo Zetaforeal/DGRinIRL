@@ -1,24 +1,14 @@
--- umg_injector.lua
--- 原生 UMG 主菜单 Toggle 按钮与瞬态字幕模块（基于 RE-UE4SS v4.0.0 + UE 5.8 实机防崩溃架构）
--- 核心安全准则：
--- 1. 绝不直接篡改 WB_Title_C 内部 WidgetTree（避免触发 UINavigation 焦点重建闪退）
--- 2. 绝不整块拷贝 Button Style / WidgetStyle / FSlateFontInfo，绝不调用 tb:SetFont(tb.Font)
--- 3. 仅通过 WidgetBlueprintLibrary:Create(world, UUserWidget, pc) 创建独立轻量化覆盖层，
---    点击/悬停检测由单一 LoopAsync 在游戏线程轮询 btn:IsPressed() / btn:IsHovered() 完成。
-
 local State         = require("state")
 local ConfigManager = require("config_manager")
 local SaveBackup    = require("save_backup")
 
 local UMGInjector = {}
 
--- ESlateVisibility 常量
 local VIS_VISIBLE     = 0
 local VIS_COLLAPSED   = 1
 local VIS_HITINVIS    = 3
 local VIS_SELFHITINVIS = 4
 
--- 与游戏主菜单统一的暗黑哥特 + 暗金 / 玫红配色
 local COLOR_TRANSPARENT = { R = 0.0,   G = 0.0,   B = 0.0,   A = 0.0  }
 local COLOR_BG_OFF      = { R = 0.07,  G = 0.025, B = 0.055, A = 0.90 }
 local COLOR_BG_ON       = { R = 0.06,  G = 0.24,  B = 0.17,  A = 0.94 }
@@ -29,9 +19,8 @@ local COLOR_WHITE       = { R = 1.0,   G = 1.0,   B = 1.0,   A = 1.0  }
 local COLOR_DARK_GOLD   = { R = 0.898, G = 0.757, B = 0.522, A = 1.0  }
 local COLOR_SHADOW      = { R = 0.0,   G = 0.0,   B = 0.0,   A = 0.85 }
 
--- 主菜单 Toggle 按钮覆盖层状态（切图后立即清空，严禁跨地图保留失效 UObject）
 local titleUI = {
-    titleRef         = nil, -- 仅用于判断当前是否处于标题画面
+    titleRef         = nil,
     hostWidget       = nil,
     btn              = nil,
     border           = nil,
@@ -42,7 +31,6 @@ local titleUI = {
     clickCooldownEnd = 0,
 }
 
--- 瞬态字幕状态（切图后自动重建）
 local subState = {
     hostWidget = nil,
     textBlock  = nil,
@@ -53,17 +41,13 @@ local subState = {
 local hooksInstalled = false
 local scheduledTitleKey = nil
 
---------------------------------------------------------------------------------
--- 辅助工具
---------------------------------------------------------------------------------
 local function slateColor(c)
     return { SpecifiedColor = c, ColorUseRule = 0 }
 end
 
 local function makeFText(str)
     local s = tostring(str)
-    -- 优先通过 UE5 原生 UKismetTextLibrary:Conv_StringToText 构造真 FText，
-    -- 彻底绕开 UE4SS v4.0.0 在 UE 5.8 (0x10 字节 FText) 下原生 FText() 构造器崩溃的已知缺陷
+
     local ktl = State.StaticFind("/Script/Engine.Default__KismetTextLibrary")
     if State.IsValid(ktl) then
         local ok, txt = pcall(function() return ktl:Conv_StringToText(s) end)
@@ -112,7 +96,6 @@ local function findChineseFontObject()
     return fallback
 end
 
---- 安全写入 FLinearColor 标量字段（严禁传 Lua 表给 UE4SS convert_lua_table_to_struct，避免 v4.0.0-40 闪退）
 local function writeLinearColorFields(dst, col)
     if not dst or not col then return end
     pcall(function()
@@ -134,7 +117,6 @@ local function applyTextColorSafe(tb, col)
     end)
 end
 
---- 安全设置 TextBlock 字体与颜色（严格遵守 UE5.8 铁律：只写标量单字段，绝不传 Lua 表给结构体函数）
 local function applyTextStyleSafe(tb, text, size, color, fontObj)
     if not State.IsValid(tb) then return end
     if State.IsValid(fontObj) then
@@ -167,9 +149,6 @@ local function getToggleLabel(isOn)
     return isOn and "娱乐模式 [已开启]" or "娱乐模式 [已关闭]"
 end
 
---------------------------------------------------------------------------------
--- 更新主菜单 Toggle 按钮文本与视觉状态
---------------------------------------------------------------------------------
 local function refreshToggleVisual(hovered)
     if not (State.IsValid(titleUI.border) and State.IsValid(titleUI.textBlock)) then
         return
@@ -195,9 +174,6 @@ function UMGInjector.UpdateToggleButtonLabel(isOn)
     refreshToggleVisual(titleUI.wasHovered)
 end
 
---------------------------------------------------------------------------------
--- 切换娱乐模式开关（支持主菜单反悔取消）
---------------------------------------------------------------------------------
 function UMGInjector.ToggleEntertainmentMode()
     if not State.IsModActive then return end
 
@@ -206,12 +182,12 @@ function UMGInjector.ToggleEntertainmentMode()
 
     if State.IsEntertainmentMode then
         ConfigManager.LoadConfig()
-        -- 开启娱乐模式瞬间即备份原始存档，彻底早于点击“新游戏/继续”时游戏触发的任何预存档
+
         SaveBackup.BackupSaveGamesFolder()
         refreshToggleVisual(titleUI.wasHovered)
         State.Log("Entertainment Mode toggled ON")
     else
-        -- 玩家在主菜单反悔关闭娱乐模式时，清理尚未进入对局的备份锁
+
         if not State.IsInPartyMatch and SaveBackup.HasLockFile() then
             SaveBackup.RestoreSaveGamesFolderSafe()
         end
@@ -220,9 +196,6 @@ function UMGInjector.ToggleEntertainmentMode()
     end
 end
 
---------------------------------------------------------------------------------
--- 清理/隐藏所有已注入的 UMG 控件（切图与 F12 紧急复位调用）
---------------------------------------------------------------------------------
 function UMGInjector.HideAndDestroyToggleButton()
     scheduledTitleKey = nil
     if State.IsValid(titleUI.hostWidget) then
@@ -239,7 +212,6 @@ function UMGInjector.HideAndDestroyToggleButton()
     titleUI.wasHovered = false
 end
 
--- 仅清空 Lua 侧 UObject 缓存引用（供 LoadMap PreHook 调用，切图卸载期间不调用 RemoveFromParent）
 function UMGInjector.ClearRefsOnMapUnload()
     scheduledTitleKey  = nil
     titleUI.titleRef   = nil
@@ -267,9 +239,6 @@ function UMGInjector.ResetSubtitleCache()
     subState.worldAddr  = 0
 end
 
---------------------------------------------------------------------------------
--- 创建独立主菜单 Toggle 按钮覆盖层（零侵入 WB_Title_C 内部结构）
---------------------------------------------------------------------------------
 function UMGInjector.InjectIntoTitle(title)
     if not State.IsModActive then return false end
     if not State.IsValid(title) then return false end
@@ -279,7 +248,6 @@ function UMGInjector.InjectIntoTitle(title)
         return false
     end
 
-    -- 首次检测到主菜单时，动态缓存主菜单关卡名（严禁硬编码），并安全执行延迟的崩溃自愈存档还原
     local worldName = State.GetWorldName()
     if worldName and worldName ~= "" and not State.MainMenuLevelName then
         State.MainMenuLevelName = worldName
@@ -354,14 +322,13 @@ function UMGInjector.InjectIntoTitle(title)
                 pad.Right  = 20.0
                 pad.Bottom = 10.0
             end
-            border:SetHorizontalAlignment(2) -- Center
-            border:SetVerticalAlignment(2)   -- Center
+            border:SetHorizontalAlignment(2)
+            border:SetVerticalAlignment(2)
             writeLinearColorFields(border.BrushColor, State.IsEntertainmentMode and COLOR_BG_ON or COLOR_BG_OFF)
             border:AddChild(tb)
             btn:AddChild(border)
         end)
 
-        -- 只写标量字段定位，绝不传 Lua 表给 SetPosition/SetAnchors，彻底规避 convert_lua_table_to_struct 闪退
         local slot = canvas:AddChildToCanvas(btn)
         if State.IsValid(slot) then
             pcall(function()
@@ -398,16 +365,12 @@ function UMGInjector.InjectIntoTitle(title)
     return true
 end
 
---------------------------------------------------------------------------------
--- 由单一 LoopAsync 守护循环调用：轮询主菜单 Toggle 按钮点击与悬停
---------------------------------------------------------------------------------
 function UMGInjector.PollTitleButton()
     if not State.IsModActive then return end
     if not State.IsValid(titleUI.hostWidget) or not State.IsValid(titleUI.btn) then
         return
     end
 
-    -- 校验 World 未切换；若切图或标题界面已销毁则立即清理
     local curAddr = getWorldAddr()
     if curAddr == 0 or curAddr ~= titleUI.worldAddr then
         UMGInjector.HideAndDestroyToggleButton()
@@ -507,9 +470,6 @@ function UMGInjector.DiscoverAndInjectTitle(maxAttempts)
     end)
 end
 
---------------------------------------------------------------------------------
--- 瞬态字幕系统（无边框无背景纯居中 UTextBlock，暗金色 #E5C185，3.5 秒自动隐藏）
---------------------------------------------------------------------------------
 local function ensureSubtitleWidget()
     local curAddr = getWorldAddr()
     if State.IsValid(subState.hostWidget) and State.IsValid(subState.textBlock) and subState.worldAddr == curAddr and curAddr ~= 0 then
@@ -545,7 +505,6 @@ local function ensureSubtitleWidget()
         local fontObj = findChineseFontObject()
         applyTextStyleSafe(textB, "", 22, COLOR_DARK_GOLD, fontObj)
 
-        -- 使用纯标量字段写入 Anchors (0.5, 0.88) + Alignment (0.5, 0.5)，兼容 720p/1080p/1440p/4K 所有分辨率
         local slot = canvas:AddChildToCanvas(textB)
         if State.IsValid(slot) then
             pcall(function()
@@ -612,9 +571,6 @@ function UMGInjector.ShowSubtitle(text, durationMs)
     end)
 end
 
---------------------------------------------------------------------------------
--- 初始化（监听 WB_Title_C 生成 + 注册状态回调）
---------------------------------------------------------------------------------
 function UMGInjector.Init()
     State.Callbacks.ShowSubtitle       = UMGInjector.ShowSubtitle
     State.Callbacks.UpdateToggleButton = UMGInjector.UpdateToggleButtonLabel

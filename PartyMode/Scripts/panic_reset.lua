@@ -1,7 +1,3 @@
--- panic_reset.lua
--- 紧急复位并禁用 Mod 快捷键（默认 F12，可由 party_config.json 中的 panic_key 指定）
--- 原子化回滚链：1. 立即停用 Mod -> 2. 清理运行时状态与 UMG 控件 -> 3. 无痕还原存档 -> 4. 退回缓存主菜单
-
 local State      = require("state")
 local SaveBackup = require("save_backup")
 
@@ -9,12 +5,9 @@ local PanicReset = {}
 
 local keyBindRegistered = false
 
---------------------------------------------------------------------------------
--- 执行原子化紧急回滚
---------------------------------------------------------------------------------
 function PanicReset.Execute()
     if not State.IsModActive then
-    -- 1. 已处于停用状态，但仍检查是否残留备份锁以防万一
+
         if SaveBackup.HasLockFile() then
             SaveBackup.RestoreSaveGamesFolderSafe()
         end
@@ -23,13 +16,11 @@ function PanicReset.Execute()
 
     State.Warn("=== PANIC ROLLBACK TRIGGERED (%s) ===", tostring(State.Config.panic_key))
 
-    -- 1. 立即停用 Mod，所有自定义 Hook 回调即刻进入旁路 (No-Op)
     State.IsEntertainmentMode     = false
     State.IsPlayerDefeatedInParty = false
     State.IsInPartyMatch          = false
     State.IsModActive             = false
 
-    -- 2. 还原临时修改的玩家酒量上限，清理所有局内状态与主菜单克隆的 UMG 控件
     if type(State.Callbacks.RestorePlayerAlcoholMax) == "function" then
         pcall(State.Callbacks.RestorePlayerAlcoholMax)
     end
@@ -38,10 +29,8 @@ function PanicReset.Execute()
         pcall(State.Callbacks.HideInjectedUI)
     end
 
-    -- 3. 无痕还原存档（若游戏正在 AsyncSaveData 落盘，自动等待落盘完成后再还原）
     SaveBackup.RestoreSaveGamesFolderSafe()
 
-    -- 4. 若当前不在主菜单且 MainMenuLevelName 有效，强制退回主菜单；否则直接提示
     local currentWorld = State.GetWorldName()
     local mainMenu = State.MainMenuLevelName
     local notice = "「 已恢复原始存档并禁用娱乐模式 」"
@@ -60,9 +49,6 @@ function PanicReset.Execute()
     return true
 end
 
---------------------------------------------------------------------------------
--- 绑定紧急复位快捷键
---------------------------------------------------------------------------------
 function PanicReset.Init()
     if keyBindRegistered then return end
     local registerKeyBind = rawget(_G, "RegisterKeyBind")
