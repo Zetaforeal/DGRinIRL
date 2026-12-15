@@ -104,7 +104,6 @@ end
 function AlcoholLogic.OnPlayerDefeated()
     if State.IsPlayerDefeatedInParty then return end
     State.IsPlayerDefeatedInParty = true
-    State.ShowSubtitle("「 酒量已达上限 · 请前往厕所结束本局 」")
     State.Log("Player reached max alcohol (100%%). Allowing native defeat animation & walk to toilet.")
 end
 
@@ -445,8 +444,8 @@ function AlcoholLogic.HandleInteractObject(interactObj)
     State.IsEntertainmentMode     = false
     State.IsPlayerDefeatedInParty = false
 
-    -- 立即还原原始存档
-    SaveBackup.RestoreSaveGamesFolder()
+    -- 立即还原原始存档（若游戏正在 AsyncSaveData 落盘，则等待落盘完成后再还原）
+    SaveBackup.RestoreSaveGamesFolderSafe()
 
     -- 退回缓存的主菜单关卡，并在加载完成后提示
     local notice = "「 娱乐局已结束 · 原始存档已恢复 」"

@@ -21,6 +21,10 @@ local Main = {}
 -- 关卡卸载前回调（PreLoadMap）：立即冻结轮询并丢弃旧 UObject 引用，彻底防切图闪退
 --------------------------------------------------------------------------------
 function Main.OnMapUnloading()
+    -- 切入对局地图前再次幂等确保原始存档已备份（防止跨局保持娱乐模式开启时遗漏备份）
+    if State.IsModActive and State.IsEntertainmentMode and not State.IsInPartyMatch then
+        SaveBackup.BackupSaveGamesFolder()
+    end
     State.IsMapTransitioning = true
     UMGInjector.ClearRefsOnMapUnload()
     State.Log("PreLoadMap -> paused watchdog & cleared UI refs")
@@ -80,9 +84,15 @@ function Main.OnMapLoaded(worldName)
         and worldName == State.MainMenuLevelName)
 
     if isMainMenu then
-        -- 返回主菜单时：若仍在娱乐对局或残留备份锁，立即还原原始存档并清空局内状态
+        -- 返回主菜单时：还原临时酒量上限、异步安全还原原始存档，并重置局内状态
+        if type(State.Callbacks.RestorePlayerAlcoholMax) == "function" then
+            pcall(State.Callbacks.RestorePlayerAlcoholMax)
+        end
         if State.IsInPartyMatch or SaveBackup.HasLockFile() then
-            SaveBackup.RestoreSaveGamesFolder()
+            SaveBackup.RestoreSaveGamesFolderSafe()
+        end
+        if State.IsInPartyMatch then
+            State.IsEntertainmentMode = false
         end
         State.ResetMatchState()
 
@@ -119,11 +129,8 @@ function Main.Bootstrap()
     State.Log("Drunken Goddess Reflux - Party Mode Mod loading...")
     State.Log("==================================================")
 
-    -- 1. 启动自愈检查：避免在 Boot 警告页播放期间同步调用 os.execute 抢占焦点导致卡死；
-    --    仅记录状态，待主菜单 WB_Title_C 就绪时立即自动还原（若已在主菜单则立即执行）
-    if SaveBackup.HasLockFile() then
-        State.Warn("Detected leftover SaveGames_Backup/.lock; will auto-restore as soon as Title Screen is ready.")
-    end
+    -- 1. 启动自愈检查：纯 Lua 二进制文件还原零 cmd.exe，可安全在游戏加载 GameData.sav 之前立即还原
+    SaveBackup.CheckAndRecoverOnStartup()
 
     -- 2. 加载 party_config.json 并注册 F5 热重载
     ConfigManager.Init()
