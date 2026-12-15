@@ -356,12 +356,13 @@ function AlcoholLogic.HandleSearchModeStart(bWin)
         return false
     end
 
-    -- 恶魔满瓶倒地后准备进入胜利阶段
+    -- 恶魔满瓶倒地后进入轮间吧台探索阶段：不强行拉回牌桌，完整保留吧台探索/买道具流程
     local target = math.max(1, State.Config.target_knockouts or 3)
     if (State.DemonKnockouts + 1) < target then
         State.DemonKnockouts = State.DemonKnockouts + 1
+        demonWasBusted = false
 
-        -- 加锁重置恶魔醉酒度为 0，准备下一轮
+        -- 提前加锁将恶魔醉酒度清零，待玩家探索完毕坐回牌桌开启下一轮时无缝续杯（玩家醉酒度跨轮保持不变）
         State.IsResettingDemonRound = true
         State.IsModifyingDemonAlcohol = true
         local ok, err = pcall(function()
@@ -384,20 +385,15 @@ function AlcoholLogic.HandleSearchModeStart(bWin)
             State.DemonKnockouts, target
         ))
 
-        -- 延迟 150ms 在游戏线程触发原版下一轮发牌/续杯流程（MainGameSubsystem:Start(false)）
-        State.Delay(150, function()
-            if not State.IsModActive or not State.IsEntertainmentMode then return end
-            local sub = State.GetMainSubsystem()
-            if State.IsValid(sub) then
-                State.SafeCall(sub, "Start", false)
-            end
-        end)
-
-        State.Log("Intercepted win transition: DemonKnockouts=%d/%d -> starting next round", State.DemonKnockouts, target)
+        State.Log("Demon knocked out (%d/%d): keeping between-round bar exploration; demon reset to 0, player alcohol persisted.", State.DemonKnockouts, target)
         return true
     else
-        -- 达成最终胜利轮数：放行原版最终胜利结算过场动画
+        -- 达成最终胜利轮数：播报娱乐模式通关提示，并放行原版胜利流程
         State.DemonKnockouts = State.DemonKnockouts + 1
+        State.ShowSubtitle(string.format(
+            "「 恭喜通关娱乐模式！已连灌恶魔 %d/%d 轮 」",
+            State.DemonKnockouts, target
+        ))
         State.Log("Final victory reached! DemonKnockouts=%d/%d -> allowing native victory", State.DemonKnockouts, target)
         return false
     end
