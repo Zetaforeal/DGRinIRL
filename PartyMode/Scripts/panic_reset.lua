@@ -1,5 +1,6 @@
 local State      = require("state")
 local SaveBackup = require("save_backup")
+local I18n       = require("i18n")
 
 local PanicReset = {}
 
@@ -33,7 +34,7 @@ function PanicReset.Execute()
 
     local currentWorld = State.GetWorldName()
     local mainMenu = State.MainMenuLevelName
-    local notice = "「 已恢复原始存档并禁用娱乐模式 」"
+    local notice = I18n.T("panic_notice")
 
     if type(mainMenu) == "string" and mainMenu ~= "" and currentWorld ~= mainMenu then
         State.PendingMainMenuSubtitle = notice

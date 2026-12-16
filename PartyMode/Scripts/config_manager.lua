@@ -1,5 +1,6 @@
 local State = require("state")
 local json  = require("lib.json")
+local I18n  = require("i18n")
 
 local ConfigManager = {}
 
@@ -10,7 +11,18 @@ local DEFAULTS = {
     cup_vol_ml       = 50.0,
     target_knockouts = 3,
     panic_key        = "F12",
+    language         = I18n.DEFAULT_LANGUAGE,
 }
+
+local function languageCode(val)
+    if val == nil then return DEFAULTS.language end
+    local code = I18n.Normalize(val)
+    if not code then
+        State.Warn("Invalid config 'language' (%s), using default %s (supported: zh, en, ja)", tostring(val), DEFAULTS.language)
+        return DEFAULTS.language
+    end
+    return code
+end
 
 local keyBindRegistered = false
 
@@ -32,6 +44,7 @@ local function sanitizeConfig(raw)
         cup_vol_ml       = positiveNumber(raw.cup_vol_ml, DEFAULTS.cup_vol_ml, "cup_vol_ml"),
         target_knockouts = math.max(1, math.floor(positiveNumber(raw.target_knockouts, DEFAULTS.target_knockouts, "target_knockouts"))),
         panic_key        = (type(raw.panic_key) == "string" and raw.panic_key ~= "") and raw.panic_key or DEFAULTS.panic_key,
+        language         = languageCode(raw.language),
     }
 
     if cfg.max_degree > 100.0 then
@@ -72,10 +85,7 @@ end
 function ConfigManager.FormatReadySubtitle()
     local cfg = State.Config
     local d   = State.Derived
-    return string.format(
-        "「 娱乐模式已就绪：上限 %d 杯 (%g度 %gml) | 当前酒水：%g度 %gml | 按 [F5] 重载 」",
-        d.N_max, cfg.max_degree, cfg.max_vol_ml, cfg.cup_degree, cfg.cup_vol_ml
-    )
+    return I18n.T("ready", d.N_max, cfg.max_degree, cfg.max_vol_ml, cfg.cup_degree, cfg.cup_vol_ml)
 end
 
 function ConfigManager.LoadConfig(customPath)
@@ -110,10 +120,10 @@ function ConfigManager.LoadConfig(customPath)
     State.Derived = derived
 
     State.Log(
-        "Config loaded: max=%g°/%gml (A_max=%.2fml), cup=%g°/%gml (A_cup=%.2fml) => N_max=%d, UnitPerCup=%.4f, knockouts=%d, panic=%s",
+        "Config loaded: max=%g°/%gml (A_max=%.2fml), cup=%g°/%gml (A_cup=%.2fml) => N_max=%d, UnitPerCup=%.4f, knockouts=%d, panic=%s, lang=%s",
         cfg.max_degree, cfg.max_vol_ml, derived.A_max,
         cfg.cup_degree, cfg.cup_vol_ml, derived.A_cup,
-        derived.N_max, derived.UnitPerCup, cfg.target_knockouts, cfg.panic_key
+        derived.N_max, derived.UnitPerCup, cfg.target_knockouts, cfg.panic_key, cfg.language
     )
     return cfg, derived
 end

@@ -39,6 +39,7 @@ State.Config = {
     cup_vol_ml       = 50.0,
     target_knockouts = 3,
     panic_key        = "F12",
+    language         = "zh",
 }
 State.Derived = {
     A_max       = 130.0,

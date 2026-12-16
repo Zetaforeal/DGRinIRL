@@ -9,6 +9,7 @@ tests/
 
 # Local editor / IDE config
 .vscode/
+.history/
 .luarc.json
 
 # Local test artifacts & logs

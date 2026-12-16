@@ -1,6 +1,7 @@
 local State         = require("state")
 local ConfigManager = require("config_manager")
 local SaveBackup    = require("save_backup")
+local I18n          = require("i18n")
 
 local UMGInjector = {}
 
@@ -146,7 +147,7 @@ local function newWidget(tree, classPath, objName)
 end
 
 local function getToggleLabel(isOn)
-    return isOn and "娱乐模式 [已开启]" or "娱乐模式 [已关闭]"
+    return I18n.T(isOn and "toggle_on" or "toggle_off")
 end
 
 local function refreshToggleVisual(hovered)

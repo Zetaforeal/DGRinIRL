@@ -40,7 +40,8 @@
   "cup_degree": 40.0,
   "cup_vol_ml": 5.0,
   "target_knockouts": 3,
-  "panic_key": "F12"
+  "panic_key": "F12",
+  "language": "zh"
 }
 ```
 
@@ -52,6 +53,7 @@
 | `cup_vol_ml` | 当前单杯容量（毫升） | `5.0` |
 | `target_knockouts` | 需要连续灌倒恶魔的轮数 | `3` |
 | `panic_key` | 一键还原存档并禁用 Mod 的紧急快捷键 | `"F12"` |
+| `language` | 游戏内显示语言：`"zh"`（中文）/ `"en"`（English）/ `"ja"`（日本語） | `"zh"` |
 
 ---
 

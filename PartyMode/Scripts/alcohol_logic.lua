@@ -1,5 +1,6 @@
 local State      = require("state")
 local SaveBackup = require("save_backup")
+local I18n       = require("i18n")
 
 local AlcoholLogic = {}
 
@@ -333,20 +334,14 @@ function AlcoholLogic.HandleSearchModeStart(bWin)
             State.Error("Resetting demon for next round failed: %s", tostring(err))
         end
 
-        State.ShowSubtitle(string.format(
-            "「 已灌倒恶魔 %d/%d 轮 · 恶魔已重新满杯 」",
-            State.DemonKnockouts, target
-        ))
+        State.ShowSubtitle(I18n.T("round_win", State.DemonKnockouts, target))
 
         State.Log("Demon knocked out (%d/%d): keeping between-round bar exploration; demon reset to 0, player alcohol persisted.", State.DemonKnockouts, target)
         return true
     else
 
         State.DemonKnockouts = State.DemonKnockouts + 1
-        State.ShowSubtitle(string.format(
-            "「 恭喜通关娱乐模式！已连灌恶魔 %d/%d 轮 」",
-            State.DemonKnockouts, target
-        ))
+        State.ShowSubtitle(I18n.T("final_win", State.DemonKnockouts, target))
         State.Log("Final victory reached! DemonKnockouts=%d/%d -> allowing native victory", State.DemonKnockouts, target)
         return false
     end
@@ -389,7 +384,7 @@ function AlcoholLogic.HandleInteractObject(interactObj)
 
     SaveBackup.RestoreSaveGamesFolderSafe()
 
-    local notice = "「 娱乐局已结束 · 原始存档已恢复 」"
+    local notice = I18n.T("party_over")
     if type(State.MainMenuLevelName) == "string" and State.MainMenuLevelName ~= "" then
         State.PendingMainMenuSubtitle = notice
         local opened = State.OpenLevel(State.MainMenuLevelName)
